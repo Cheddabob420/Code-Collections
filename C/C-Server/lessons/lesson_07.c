@@ -1,0 +1,148 @@
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#define PORT 8080
+// define a macro so we can change it in one place if ever needed
+
+int main(void) {
+  int server_fd = socket(AF_INET, SOCK_STREAM, 0);
+  // server_fd = linux gives us a plain number, a file descriptor used alot
+  // later socket() = asks linux for a network endpoint
+  // AF_INET = IPv4 addresses
+  // SOCK_STREAM = TCP, reliable stream of bytes
+  // 0 = pick the normal protocol for that combo
+  if (server_fd == -1) {
+    // check to make sure socket() did not fail, if it did it returns -1
+    perror("socket"); // print out the error
+    return EXIT_FAILURE;
+  }
+  printf("socket number: %d\n", server_fd);
+  int yes = 1; // is the value for the setting, where 1 means on
+  if (setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes)) ==
+      -1) {
+    // setsockopt = changes the socket settings
+    // server_fd is which socket to change
+    // SOL_SOCKET = says the setting belongs to the socket itself
+    // SO_REUSEADDR means let me bind this port even if it’s still in a
+    // one-minute wait yes is where the value is sizeof(yes) how big yes is
+    perror("setsockopt");
+    close(server_fd);
+    return EXIT_FAILURE;
+  }
+  struct sockaddr_in addr = {0};
+  // makes a struct that has 3 parts that we fill in each with 0 so theres no
+  // garbage
+  addr.sin_family = AF_INET;
+  // sin_family = IPv4 address, same as socket(they have to match)
+  addr.sin_port = htons(PORT);
+  // sin_port = sets the port to 8080
+  // htons = it converts the number from your CPU’s byte order to the network’s
+  // byte order
+  addr.sin_addr.s_addr = htonl(INADDR_ANY);
+  // sin_addr.s_addr = accept connections on any address this machine
+  // has htonl is the same as htons just with bigger numbers
+
+  if (bind(server_fd, (struct sockaddr *)&addr, sizeof(addr)) == -1) {
+    // attaches the address to the socket.
+    // bind is to take a general struct sockaddr * that covers every address
+    // type so we cast our IPv4 one to it sizeof(addr) tells it how big our
+    // struct really is
+    perror("bind");
+    close(server_fd);
+    return EXIT_FAILURE;
+  }
+
+  printf("bound to port: %d\n", PORT);
+
+  if (listen(server_fd, 10) == -1) {
+    // listen = flips the socket into taking incoming connections mode
+    // 10 = the number of pending/waiting visitors allowed
+    perror("listen");
+    close(server_fd);
+    return EXIT_FAILURE;
+  }
+  printf("waiting for a connection on port %d\n", PORT);
+  int client_fd = accept(server_fd, NULL, NULL);
+  // client_fd = accept hands back a brand new socket just for that one visitor
+  // server_fd stays the front door and client_fd is the conversation with this
+  // one person accept = takes the next visitor out of that line If nobody’s
+  // there the program stops on this line and waits The two NULLs mean we don’t
+  // want the visitor’s address for now
+  if (client_fd == -1) {
+    perror("accept");
+    close(server_fd);
+    return EXIT_FAILURE;
+  }
+  printf("someone connected, client socket number: %d\n", client_fd);
+  char buffer[4096];
+  // block of memory to hold the incoming bytes
+  ssize_t bytes = read(client_fd, buffer, sizeof(buffer) - 1);
+  // ssize_t bytes is a signed size type
+  // read = the same read used for files
+  // it copies the bytes to the buffer
+  if (bytes == -1) {
+    // would write a zero into the byte just before the array starts
+    perror("read");
+    close(client_fd);
+    close(server_fd);
+    return EXIT_FAILURE;
+  }
+  if (bytes == 0) {
+    printf("Client disconnected without sending anything\n");
+  } else {
+    buffer[bytes] = '\0';
+    printf("%s", buffer);
+    int file_fd = open("index.html", O_RDONLY);
+    // file_fd = a file discriptor number like a socket
+    // open(...) = opens the file for reading only in the dir of the ran program
+    if (file_fd == -1) {
+      perror("open");
+      close(client_fd);
+      close(server_fd);
+      return EXIT_FAILURE;
+    }
+    char body[8192]; // memory for the file contents
+    ssize_t body_len = read(file_fd, body, sizeof(body));
+    if (body_len == -1) {
+      perror("read");
+      close(file_fd);
+      close(client_fd);
+      close(server_fd);
+      return EXIT_FAILURE;
+    }
+
+    close(file_fd);
+    char header[256];
+    int header_len =
+        snprintf(header, sizeof(header), // builds a char array
+                 "HTTP/1.1 200 OK\r\n"
+                 "Content-Type: text/html\r\n"
+                 "Content-Length: %zd\r\n"
+                 "\r\n",
+                 body_len); // gets the size to fill in Content-Length
+    if (write(client_fd, header, header_len) == -1) {
+      // sends the header
+      perror("write");
+      close(client_fd);
+      close(server_fd);
+      return EXIT_FAILURE;
+    }
+    if (write(client_fd, body, body_len) == -1) {
+      // sends the body
+      perror("write");
+      close(client_fd);
+      close(server_fd);
+      return EXIT_FAILURE;
+    }
+  }
+
+  printf("\n\nBytes received: %zd\n", bytes); // zd for ssize zu for size
+  close(client_fd);
+  close(server_fd); // close the socket as linux treats sockets like files
+  return EXIT_SUCCESS;
+}

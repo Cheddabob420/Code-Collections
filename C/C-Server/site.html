@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>File Server Diagnostic & Test Bench</title>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card-bg: #1e293b;
+            --accent: #38bdf8;
+            --accent-hover: #0284c7;
+            --text: #f8fafc;
+            --text-muted: #94a3b8;
+            --border: #334155;
+            --success: #22c55e;
+            --danger: #ef4444;
+        }
+
+        body {
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 2rem;
+            display: flex;
+            justify-content: center;
+        }
+
+        .container {
+            max-width: 800px;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+        }
+
+        header {
+            border-bottom: 2px solid var(--border);
+            padding-bottom: 1rem;
+        }
+
+        h1 {
+            margin: 0 0 0.5rem 0;
+            font-size: 1.75rem;
+            color: var(--accent);
+        }
+
+        p {
+            margin: 0;
+            color: var(--text-muted);
+            font-size: 0.95rem;
+        }
+
+        .card {
+            background-color: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 1.5rem;
+        }
+
+        .card h2 {
+            margin-top: 0;
+            font-size: 1.2rem;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 0.5rem;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+            margin-top: 1rem;
+        }
+
+        .info-box {
+            background-color: rgba(0,0,0,0.2);
+            padding: 0.75rem;
+            border-radius: 4px;
+            border-left: 3px solid var(--accent);
+        }
+
+        .info-box label {
+            display: block;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            margin-bottom: 0.25rem;
+        }
+
+        .info-box span {
+            font-family: monospace;
+            font-size: 0.95rem;
+            word-break: break-all;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+        }
+
+        input[type="file"], input[type="text"] {
+            background: #0f172a;
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 0.5rem;
+            border-radius: 4px;
+            font-family: inherit;
+        }
+
+        button {
+            background-color: var(--accent);
+            color: #000;
+            font-weight: bold;
+            border: none;
+            padding: 0.6rem 1.2rem;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        button:hover {
+            background-color: var(--accent-hover);
+            color: #fff;
+        }
+
+        #log {
+            background-color: #050b14;
+            color: #38bdf8;
+            font-family: 'Courier New', Courier, monospace;
+            padding: 1rem;
+            border-radius: 4px;
+            height: 150px;
+            overflow-y: auto;
+            border: 1px solid var(--border);
+            font-size: 0.85rem;
+            white-space: pre-wrap;
+        }
+
+        .status {
+            display: inline-block;
+            padding: 0.25rem 0.5rem;
+            border-radius: 4px;
+            font-weight: bold;
+            font-size: 0.8rem;
+        }
+
+        .status.online { background-color: rgba(34, 197, 94, 0.2); color: var(--success); }
+        .status.offline { background-color: rgba(239, 68, 68, 0.2); color: var(--danger); }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>File Server Test Bench</h1>
+        <p>A single-page utility to verify endpoint connectivity, static asset serving, headers, and upload targets.</p>
+    </header>
+
+    <!-- Diagnostics -->
+    <div class="card">
+        <h2>Client & Environment Diagnostics</h2>
+        <div class="grid">
+            <div class="info-box">
+                <label>Target Host Origin</label>
+                <span id="origin-val">--</span>
+            </div>
+            <div class="info-box">
+                <label>User Agent</label>
+                <span id="ua-val">--</span>
+            </div>
+            <div class="info-box">
+                <label>Server Ping Status</label>
+                <span id="status-val" class="status offline">Checking...</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Upload Test -->
+    <div class="card">
+        <h2>Upload Payload Test (POST / PUT)</h2>
+        <form id="uploadForm">
+            <div class="form-group">
+                <label for="endpoint">Upload Endpoint URL:</label>
+                <input type="text" id="endpoint" value="/upload" placeholder="/upload or http://localhost:8080/upload">
+            </div>
+            <div class="form-group">
+                <label for="fileInput">Select File:</label>
+                <input type="file" id="fileInput">
+            </div>
+            <button type="submit">Execute Upload Request</button>
+        </form>
+    </div>
+
+    <!-- Request/Response Log -->
+    <div class="card">
+        <h2>Live Event & Response Console</h2>
+        <div id="log">Initializing diagnostic suite...\n</div>
+    </div>
+</div>
+
+<script>
+    const logEl = document.getElementById('log');
+    
+    function log(msg) {
+        const timestamp = new Date().toISOString().split('T')[1].slice(0, 8);
+        logEl.textContent += `[${timestamp}] ${msg}\n`;
+        logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    // Populate Environment Info
+    document.getElementById('origin-val').textContent = window.location.origin;
+    document.getElementById('ua-val').textContent = navigator.userAgent.split(' ')[0];
+
+    // Healthcheck / Ping Test
+    async function checkServer() {
+        log('Pinging root endpoint (...)');
+        try {
+            const res = await fetch(window.location.href, { method: 'HEAD' });
+            if (res.ok) {
+                document.getElementById('status-val').textContent = `ONLINE (${res.status})`;
+                document.getElementById('status-val').className = 'status online';
+                log(`Server responded successfully. Status: ${res.status}`);
+            } else {
+                throw new Error(`HTTP ${res.status}`);
+            }
+        } catch (err) {
+            document.getElementById('status-val').textContent = 'ERROR / OFFLINE';
+            document.getElementById('status-val').className = 'status offline';
+            log(`Health check failed: ${err.message}`);
+        }
+    }
+
+    // Handle Upload Submission
+    document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const endpoint = document.getElementById('endpoint').value;
+        const fileInput = document.getElementById('fileInput');
+        
+        if (!fileInput.files.length) {
+            log('Error: No file selected for upload.');
+            return;
+        }
+
+        const file = fileInput.files[0];
+        const formData = new FormData();
+        formData.append('file', file);
+
+        log(`Initiating POST upload to '${endpoint}' (${file.name}, ${file.size} bytes)...`);
+
+        try {
+            const response = await fetch(endpoint, {
+                method: 'POST',
+                body: formData
+            });
+
+            if (response.ok) {
+                log(`Upload Successful! Status: ${response.status} ${response.statusText}`);
+            } else {
+                log(`Upload Failed. Server returned Status: ${response.status} ${response.statusText}`);
+            }
+        } catch (err) {
+            log(`Network / CORS Error during upload: ${err.message}`);
+        }
+    });
+
+    // Run initial ping
+    checkServer();
+</script>
+
+</body>
+</html>
